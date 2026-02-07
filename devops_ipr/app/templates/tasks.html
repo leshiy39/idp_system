@@ -1,0 +1,160 @@
+{% extends "base.html" %}
+{% block content %}
+<h2>Запросы на задачи</h2>
+
+<button id="toggleAnsweredBtn" class="btn btn-sm btn-secondary mb-3">Показать отвеченные</button>
+
+<table class="table table-bordered">
+    <thead class="table-light">
+        <tr>
+            <th>Пользователь</th>
+            <th>Компетенция</th>
+            <th>Комментарий пользователя</th>
+            <th>Рекомендуемый вопрос</th>
+            <th>Текст задачи (админ)</th>
+            <th>Статус</th>
+            <th>Действие</th>
+        </tr>
+    </thead>
+    <tbody>
+        {% for task in tasks %}
+        <tr class="{% if task.admin_response %}answered-task{% endif %}" data-id="{{ task.id }}">
+            <td>{{ task.user.username }}</td>
+            <td>
+                <strong>Группа:</strong> {{ task.competency.group }}<br>
+                <strong>Подкомпетенция:</strong> {{ task.competency.subcompetency }}<br>
+                <strong>Уровень:</strong> {{ task.competency.level }}<br>
+                <strong>Описание:</strong> {{ task.competency.description }}
+            </td>
+            <td>{{ task.request_text }}</td>
+            <td>{{ task.competency.question }}</td>
+            <td>
+                <input type="text" class="form-control admin-response" data-id="{{ task.id }}" value="{{ task.admin_response or '' }}">
+            </td>
+            <td class="status-cell">{{ task.status }}</td>
+            <td>
+                <button class="btn btn-sm btn-success save-response-btn" data-id="{{ task.id }}" title="Сохранить">
+                    <i class="bi bi-save"></i>
+                </button>
+                <button class="btn btn-sm btn-danger delete-task-btn" data-id="{{ task.id }}" title="Удалить">
+                    <i class="bi bi-trash"></i>
+                </button>
+            </td>
+        </tr>
+        {% endfor %}
+    </tbody>
+</table>
+
+<!-- Модалка подтверждения удаления -->
+<div class="modal fade" id="confirmDeleteModal" tabindex="-1">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title">Подтвердите удаление</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body">
+        Вы действительно хотите удалить этот запрос?
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Отмена</button>
+        <button type="button" class="btn btn-danger" id="confirmDeleteBtn">Удалить</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+document.addEventListener('DOMContentLoaded', () => {
+    // Скрываем отвеченные задачи по умолчанию
+    const answeredRows = document.querySelectorAll('tr.answered-task');
+    answeredRows.forEach(row => row.style.display = 'none');
+
+    const toggleBtn = document.getElementById('toggleAnsweredBtn');
+    let shown = false;
+    toggleBtn.addEventListener('click', () => {
+        shown = !shown;
+        answeredRows.forEach(row => row.style.display = shown ? '' : 'none');
+        toggleBtn.textContent = shown ? 'Скрыть отвеченные' : 'Показать отвеченные';
+    });
+
+    // Сохранение ответа админом
+    document.querySelectorAll('.save-response-btn').forEach(btn => {
+        btn.addEventListener('click', async () => {
+            const taskId = btn.dataset.id;
+            const input = document.querySelector(`.admin-response[data-id="${taskId}"]`);
+            try {
+                const resp = await fetch(`/task/respond/${taskId}`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+                    body: `admin_response=${encodeURIComponent(input.value)}`
+                });
+                const data = await resp.json();
+                if (data.success) {
+                    showToast('Ответ сохранен', 'success');
+                    const statusCell = btn.closest('tr').querySelector('.status-cell');
+                    statusCell.textContent = 'assigned';
+                    const row = btn.closest('tr');
+                    row.classList.add('answered-task');
+                } else {
+                    showToast(data.error || 'Ошибка', 'danger');
+                }
+            } catch (err) {
+                console.error(err);
+                showToast('Ошибка сети', 'danger');
+            }
+        });
+    });
+
+    // Удаление запроса через Bootstrap Modal
+    let taskIdToDelete = null;
+    const confirmModal = new bootstrap.Modal(document.getElementById('confirmDeleteModal'));
+    const confirmBtn = document.getElementById('confirmDeleteBtn');
+
+    document.querySelectorAll('.delete-task-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+            taskIdToDelete = btn.dataset.id;
+            confirmModal.show();
+        });
+    });
+
+    confirmBtn.addEventListener('click', async () => {
+        if (!taskIdToDelete) return;
+        try {
+            const resp = await fetch(`/task/delete/${taskIdToDelete}`, { method: 'POST' });
+            const data = await resp.json();
+            if (data.success) {
+                showToast('Запрос удален', 'success');
+                const row = document.querySelector(`tr[data-id="${taskIdToDelete}"]`);
+                if (row) row.remove();
+            } else {
+                showToast(data.error || 'Ошибка', 'danger');
+            }
+        } catch (err) {
+            console.error(err);
+            showToast('Ошибка сети', 'danger');
+        } finally {
+            taskIdToDelete = null;
+            confirmModal.hide();
+        }
+    });
+
+    function showToast(message, type='info') {
+        const toastEl = document.createElement('div');
+        toastEl.className = `toast align-items-center text-bg-${type} border-0 position-fixed bottom-0 end-0 m-3`;
+        toastEl.role = "alert";
+        toastEl.style.zIndex = 1080;
+        toastEl.innerHTML = `
+            <div class="d-flex">
+                <div class="toast-body">${message}</div>
+                <button type="button" class="btn-close btn-close-white me-2 m-auto" data-bs-dismiss="toast"></button>
+            </div>
+        `;
+        document.body.appendChild(toastEl);
+        const toast = new bootstrap.Toast(toastEl, { delay: 3000 });
+        toast.show();
+        toastEl.addEventListener('hidden.bs.toast', () => toastEl.remove());
+    }
+});
+</script>
+{% endblock %}

@@ -1,0 +1,220 @@
+{% extends "base.html" %}
+
+{% block content %}
+
+<h2>Пользователи</h2>
+
+<button class="btn btn-primary mb-3"
+        data-bs-toggle="modal"
+        data-bs-target="#createUserModal">
+    Добавить пользователя
+</button>
+
+<table class="table table-bordered" id="usersTable">
+    <thead class="table-light">
+        <tr>
+            <th>Логин</th>
+            <th>Роль</th>
+            <th>Действия</th>
+        </tr>
+    </thead>
+    <tbody>
+        {% for u in users %}
+        <tr data-user-id="{{ u.id }}">
+            <td>{{ u.username }}</td>
+            <td>{{ u.role }}</td>
+            <td>
+              <button class="btn btn-sm btn-outline-secondary me-1" 
+                      title="Просмотреть матрицу"
+                      onclick="window.location='/admin/users/{{ u.id }}/matrix'">
+                  <i class="bi bi-grid-3x3-gap-fill"></i>
+              </button>
+              
+              <button class="btn btn-sm btn-outline-info me-1 edit-user-btn"
+                      data-id="{{ u.id }}"
+                      data-username="{{ u.username }}"
+                      data-role="{{ u.role }}"
+                      data-bs-toggle="modal"
+                      data-bs-target="#editUserModal"
+                      title="Редактировать">
+                  <i class="bi bi-pencil-fill"></i>
+              </button>
+          
+              {% if u.id != current_user.id %}
+              <button class="btn btn-sm btn-outline-danger delete-user-btn"
+                      data-id="{{ u.id }}"
+                      title="Удалить">
+                  <i class="bi bi-trash-fill"></i>
+              </button>
+              {% else %}
+              <span class="text-muted">—</span>
+              {% endif %}
+          </td>          
+        </tr>
+        {% endfor %}
+    </tbody>
+</table>
+
+<!-- ===========================
+     МОДАЛКА: СОЗДАНИЕ
+=========================== -->
+<div class="modal fade" id="createUserModal" tabindex="-1">
+  <div class="modal-dialog">
+    <form id="createUserForm" class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title">Новый пользователь</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+      </div>
+
+      <div class="modal-body">
+        <input name="username"
+               class="form-control mb-2"
+               placeholder="Логин"
+               required>
+
+        <input name="password"
+               type="password"
+               class="form-control mb-2"
+               placeholder="Пароль"
+               required>
+
+        <select name="role" class="form-control">
+          <option value="user">user</option>
+          <option value="admin">admin</option>
+        </select>
+      </div>
+
+      <div class="modal-footer">
+        <button class="btn btn-success" type="submit">Создать</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- ===========================
+     МОДАЛКА: РЕДАКТИРОВАНИЕ
+=========================== -->
+<div class="modal fade" id="editUserModal" tabindex="-1">
+  <div class="modal-dialog">
+    <form id="editUserForm" class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title">Редактировать пользователя</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+      </div>
+
+      <div class="modal-body">
+        <input id="edit_username"
+               name="username"
+               class="form-control mb-2"
+               required>
+
+        <input name="password"
+               type="password"
+               class="form-control mb-2"
+               placeholder="Новый пароль (необязательно)">
+
+        <select id="edit_role"
+                name="role"
+                class="form-control">
+          <option value="user">user</option>
+          <option value="admin">admin</option>
+        </select>
+      </div>
+
+      <div class="modal-footer">
+        <button class="btn btn-primary" type="submit">Сохранить</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- ===========================
+     JS: CREATE / EDIT / DELETE
+=========================== -->
+<script>
+document.addEventListener('DOMContentLoaded', () => {
+
+    // ----------------------
+    // CREATE
+    // ----------------------
+    document.getElementById('createUserForm').addEventListener('submit', function(e) {
+        e.preventDefault();
+
+        const formData = new FormData(this);
+
+        fetch('/admin/users/create', {
+            method: 'POST',
+            body: formData
+        })
+        .then(r => r.json())
+        .then(data => {
+            if (data.success) {
+                location.reload(); // перезагрузка таблицы
+            } else {
+                alert(data.error || 'Ошибка создания пользователя');
+            }
+        });
+    });
+
+    // ----------------------
+    // EDIT
+    // ----------------------
+    document.querySelectorAll('.edit-user-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+            const userId = btn.dataset.id;
+            const username = btn.dataset.username;
+            const role = btn.dataset.role;
+
+            document.getElementById('edit_username').value = username;
+            document.getElementById('edit_role').value = role;
+
+            const form = document.getElementById('editUserForm');
+            form.dataset.userId = userId; // сохраняем ID для fetch
+        });
+    });
+
+    document.getElementById('editUserForm').addEventListener('submit', function(e) {
+        e.preventDefault();
+
+        const userId = this.dataset.userId;
+        const formData = new FormData(this);
+
+        fetch(`/admin/users/edit/${userId}`, {
+            method: 'POST',
+            body: formData
+        })
+        .then(r => r.json())
+        .then(data => {
+            if (data.success) {
+                location.reload();
+            } else {
+                alert(data.error || 'Ошибка редактирования');
+            }
+        });
+    });
+
+    // ----------------------
+    // DELETE
+    // ----------------------
+    document.querySelectorAll('.delete-user-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+            if (!confirm('Удалить пользователя?')) return;
+
+            fetch(`/admin/users/delete/${btn.dataset.id}`, {
+                method: 'POST'
+            })
+            .then(r => r.json())
+            .then(data => {
+                if (data.success) {
+                    location.reload();
+                } else {
+                    alert(data.error || 'Ошибка удаления');
+                }
+            });
+        });
+    });
+
+});
+</script>
+
+{% endblock %}
